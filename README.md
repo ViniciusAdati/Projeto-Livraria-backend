@@ -2,6 +2,10 @@
 
 API RESTful e servidor de Chat (WebSocket) para o projeto da disciplina de Web 2. Este servidor gerencia usuários, inventário de livros e o sistema de chat em tempo real.
 
+> **Versão completa:** este repositório é a primeira versão, separada. O projeto evoluiu para o [SEBO Online](https://github.com/ViniciusAdati/Projeto-web2-SEBO-ONLINE), que junta front-end, back-end e MySQL num `docker-compose` e lê as credenciais de variáveis de ambiente.
+
+Interface que consome esta API: [Projeto-Livraria-frontend](https://github.com/ViniciusAdati/Projeto-Livraria-frontend).
+
 ## Tecnologias Utilizadas
 
 * **Node.js**
@@ -35,7 +39,7 @@ Este projeto está configurado para rodar com credenciais "hard-coded" (direto n
 Para o projeto funcionar, você deve garantir que suas credenciais locais batem com as que estão no código:
 
 1.  **Banco de Dados (Arquivo: `src/config/database.ts`):**
-    * Verifique se o `pool` corresponde ao seu banco (ex: `user: 'root'`, `password: '123'`, `database: 'db_troca_livros'`).
+    * Verifique se o `pool` corresponde ao seu banco (hoje: `host: 'localhost'`, `user: 'root'`, `database: 'db_troca_livros'`; ajuste a senha para a do seu MySQL local).
 
 2.  **Chave JWT (Arquivo: `src/services/authService.ts`):**
     * A chave secreta do JWT também está hard-coded neste arquivo.
