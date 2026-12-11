@@ -4,15 +4,16 @@ import dotenv from "dotenv";
 dotenv.config();
 
 export const pool = mysql.createPool({
-  host: "localhost",
-  user: "root",
-  password: "12321",
-  database: "db_troca_livros",
+  host: process.env.DB_HOST,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME,
+  port: Number(process.env.DB_PORT),
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0,
 });
 
 console.log(
-  "Pool do MySQL criada com SUCESSO (usando credenciais hard-coded)."
+  `Pool do MySQL tentando se conectar ao host: ${process.env.DB_HOST}`
 );

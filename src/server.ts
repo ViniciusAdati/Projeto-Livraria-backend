@@ -3,74 +3,118 @@ dotenv.config();
 
 import express from "express";
 import cors from "cors";
-import mainRouter from "./routes";
 import http from "http";
-import { Server } from "socket.io";
-import { saveMessage } from "./services/chatService";
+import { Server, Socket } from "socket.io";
+import mainRouter from "./routes";
+import { verifyToken } from "./middleware/authMiddleware";
+import {
+  saveMessage,
+  getOtherParticipantId,
+  isParticipant,
+} from "./services/chatService";
 
 const app = express();
-const PORT = process.env.PORT || 3002;
+const PORT = process.env.PORT || 3000;
+
+// Em Docker o front e a API ficam na mesma origem (proxy do Nginx);
+// estas origens servem para o modo de desenvolvimento com Vite.
+const allowedOrigins = (
+  process.env.CORS_ORIGINS || "http://localhost:5173,http://localhost:8080"
+).split(",");
 
 app.use(
   cors({
-    origin: "http://localhost:5173",
+    // Origem fora da lista não recebe cabeçalhos CORS (o navegador bloqueia),
+    // mas a requisição não vira erro 500: no Docker o front e a API são a mesma origem.
+    origin(origin, callback) {
+      callback(null, !origin || allowedOrigins.includes(origin));
+    },
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   })
 );
-
 app.use(express.json());
 app.use("/api", mainRouter);
 
-app.get("/", (req, res) => {
-  res.send("API do Projeto Web 2 (Troca de Livros) está funcionando!");
+app.get("/", (_req, res) => {
+  res.send("API do SEBO Online (troca de livros) está funcionando!");
 });
 
 const httpServer = http.createServer(app);
 
+// userId -> socket.id, para avisar quem recebeu uma mensagem
+const userSockets: Record<string, string> = {};
+
 const io = new Server(httpServer, {
-  cors: {
-    origin: "http://localhost:5173",
-    methods: ["GET", "POST"],
-  },
+  path: "/api/socket.io",
+  cors: { origin: allowedOrigins, methods: ["GET", "POST"] },
 });
 
-io.on("connection", (socket) => {
-  console.log(
-    `--- [SOCKET.IO]: Um usuário se conectou. ID do Socket: ${socket.id} ---`
-  );
+// Autentica o socket com o mesmo JWT da API: o usuário vem do token, não do navegador.
+io.use((socket, next) => {
+  const token = socket.handshake.auth?.token as string | undefined;
+  if (!token) return next(new Error("Token não fornecido."));
+  try {
+    socket.data.userId = verifyToken(token).id;
+    next();
+  } catch {
+    next(new Error("Token inválido."));
+  }
+});
 
-  const userId = socket.handshake.query.userId;
-  console.log(`--- [SOCKET.IO]: Usuário (ID: ${userId}) associado ao socket.`);
+io.on("connection", (socket: Socket) => {
+  const userId: number = socket.data.userId;
+  userSockets[userId] = socket.id;
 
-  socket.on("join_room", (negociacaoId: string) => {
-    socket.join(negociacaoId);
-    console.log(
-      `--- [SOCKET.IO]: Usuário (ID: ${userId} / Socket: ${socket.id}) entrou na sala: ${negociacaoId} ---`
-    );
+  socket.on("join_room", async (negociacaoId: string | number) => {
+    const id = Number(negociacaoId);
+    if (id && (await isParticipant(id, userId))) {
+      socket.join(String(id));
+    }
   });
 
   socket.on("send_message", async (data) => {
     try {
-      await saveMessage(data.negociacaoId, data.remetenteId, data.conteudo);
-      socket.to(data.negociacaoId).emit("receive_message", data);
-      console.log(
-        `--- [SOCKET.IO]: Mensagem recebida e retransmitida para a sala: ${data.negociacaoId} ---`
-      );
+      const negociacaoId = Number(data?.negociacaoId);
+      const conteudo = String(data?.conteudo ?? "").trim();
+      if (!negociacaoId || !conteudo) return;
+      if (!(await isParticipant(negociacaoId, userId))) return;
+
+      const messageId = await saveMessage(negociacaoId, userId, conteudo);
+      const message = {
+        id: messageId,
+        negociacaoId,
+        remetente_id: userId,
+        remetente_nome: data.remetente_nome,
+        conteudo,
+        timestamp: new Date().toISOString(),
+      };
+
+      // Quem enviou já mostrou a mensagem na tela; os outros da sala recebem aqui.
+      socket.to(String(negociacaoId)).emit("receive_message", message);
+
+      const destinatarioId = await getOtherParticipantId(negociacaoId, userId);
+      const destinatarioSocketId =
+        destinatarioId != null ? userSockets[destinatarioId] : undefined;
+      if (destinatarioSocketId) {
+        io.to(destinatarioSocketId).emit("new_message_notification", {
+          messageId,
+          negociacaoId,
+          remetente_nome: data.remetente_nome,
+          timestamp: message.timestamp,
+        });
+      }
     } catch (error) {
       console.error("Erro no socket 'send_message':", error);
     }
   });
 
   socket.on("disconnect", () => {
-    console.log(
-      `--- [SOCKET.IO]: Usuário (ID: ${userId} / Socket: ${socket.id}) desconectou. ---`
-    );
+    if (userSockets[userId] === socket.id) {
+      delete userSockets[userId];
+    }
   });
 });
 
 httpServer.listen(PORT, () => {
-  console.log(
-    `🚀 Servidor (Express + Socket.io) rodando com sucesso na porta ${PORT}`
-  );
-  console.log("Banco de dados conectado (via pool).");
+  console.log(`🚀 Servidor (Express + Socket.io) rodando na porta ${PORT}`);
 });
