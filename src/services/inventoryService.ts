@@ -1,4 +1,7 @@
+// back/Projeto-Livraria-backend/src/services/inventoryService.ts
+
 import { pool } from "../config/database";
+import { RowDataPacket, PoolConnection } from "mysql2/promise"; // Importa PoolConnection
 
 interface BookInputData {
   googleBookId: string;
@@ -14,18 +17,19 @@ export const addBookToInventory = async (
   userId: number,
   bookData: BookInputData
 ) => {
-  const connection = await pool.getConnection();
+  const connection: PoolConnection = await pool.getConnection(); // Tipagem explícita
 
   try {
     await connection.beginTransaction();
 
     const bookSql = `
-      INSERT INTO Livros (google_book_id, titulo, autor, url_capa, descricao_geral)
+      INSERT INTO livros (google_book_id, titulo, autor, url_capa, descricao_geral)
       VALUES (?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
-        titulo = VALUES(titulo), autor = VALUES(autor), url_capa = VALUES(url_capa);
-    `;
-    await connection.execute(bookSql, [
+        titulo = VALUES(titulo), autor = VALUES(autor), url_capa = VALUES(url_capa), id = LAST_INSERT_ID(id);
+    `; // 'livros' minúsculo
+    
+    const [bookResult]: any = await connection.execute(bookSql, [
       bookData.googleBookId,
       bookData.title,
       bookData.author,
@@ -33,16 +37,26 @@ export const addBookToInventory = async (
       bookData.description || null,
     ]);
 
-    const [rows]: any[] = await connection.execute(
-      "SELECT id FROM Livros WHERE google_book_id = ?",
-      [bookData.googleBookId]
-    );
-    const livroId = rows[0].id;
+    let livroId = bookResult.insertId;
+    if (livroId === 0 && bookData.googleBookId) { 
+        const [rows] = await connection.execute<RowDataPacket[]>(
+            "SELECT id FROM livros WHERE google_book_id = ?",
+            [bookData.googleBookId]
+        );
+        if (rows.length > 0) {
+            livroId = rows[0].id;
+        } else {
+             throw new Error("Não foi possível encontrar o livro na tabela 'livros'.");
+        }
+    }
+     if (!livroId) {
+        throw new Error("ID do livro inválido.");
+     }
 
     const inventorySql = `
-      INSERT INTO Inventario (usuario_id, livro_id, estado_conservacao, valor_troca, descricao_usuario)
+      INSERT INTO inventario (usuario_id, livro_id, estado_conservacao, valor_troca, descricao_usuario)
       VALUES (?, ?, ?, ?, ?)
-    `;
+    `; // 'inventario' minúsculo
     await connection.execute(inventorySql, [
       userId,
       livroId,
@@ -52,11 +66,12 @@ export const addBookToInventory = async (
     ]);
 
     await connection.commit();
+    console.log(`[InventoryService] Livro (ID: ${livroId}) adicionado ao inventário do usuário (ID: ${userId})`);
     return { success: true, message: "Livro adicionado ao inventário." };
-  } catch (error) {
+  } catch (error: any) { 
     await connection.rollback();
-    console.error("Erro ao adicionar livro:", error);
-    throw new Error("Falha ao salvar o livro no banco de dados.");
+    console.error("[InventoryService] Erro ao adicionar livro:", error);
+    throw new Error(`Falha ao salvar o livro: ${error.message || error}`);
   } finally {
     connection.release();
   }
@@ -68,9 +83,9 @@ export const deleteBookFromInventory = async (
 ) => {
   try {
     const sql = `
-      DELETE FROM Inventario 
+      DELETE FROM inventario 
       WHERE id = ? AND usuario_id = ?;
-    `;
+    `; // 'inventario' minúsculo
 
     const [result]: any = await pool.execute(sql, [inventoryId, userId]);
 
@@ -82,13 +97,14 @@ export const deleteBookFromInventory = async (
       );
     }
   } catch (error: any) {
-    console.error("Erro ao deletar item do inventário:", error);
+    console.error("[InventoryService] Erro ao deletar item:", error);
     throw new Error(error.message || "Falha ao deletar o item.");
   }
 };
 
 export const getRecentBooks = async () => {
   try {
+    // --- CORREÇÃO AQUI ---
     const sql = `
       SELECT
         inv.id as inventario_id,
@@ -98,25 +114,28 @@ export const getRecentBooks = async () => {
         l.titulo,
         l.autor,
         l.url_capa,
-        u.nome as nome_usuario
-      FROM Inventario AS inv
-      JOIN Livros AS l ON inv.livro_id = l.id
-      JOIN Usuarios AS u ON inv.usuario_id = u.id
+        u.nome as nome_usuario,
+        u.id as usuario_id 
+      FROM inventario AS inv
+      JOIN livros AS l ON inv.livro_id = l.id
+      JOIN usuarios AS u ON inv.usuario_id = u.id
       WHERE inv.disponivel_para_troca = true
-      ORDER BY inv.data_adicao DESC
-      LIMIT 10;
-    `;
+      ORDER BY inv.data_adicao DESC, inv.id DESC
+      LIMIT 12;
+    `; // Nomes de tabelas em minúsculo e 'u.id as usuario_id' adicionado
+    // --- FIM DA CORREÇÃO ---
 
     const [rows] = await pool.execute(sql);
     return rows;
   } catch (error) {
-    console.error("Erro ao buscar inventário recente:", error);
+    console.error("[InventoryService] Erro ao buscar recentes:", error);
     throw new Error("Falha ao buscar livros recentes.");
   }
 };
 
-export const getBooksByUserId = async (userId: number) => {
+export const getBooksByUserId = async (userId: number, onlyAvailable = false) => {
   try {
+    // --- CORREÇÃO AQUI ---
     const sql = `
       SELECT
         inv.id as inventario_id,
@@ -126,18 +145,20 @@ export const getBooksByUserId = async (userId: number) => {
         l.titulo,
         l.autor,
         l.url_capa,
-        u.nome as nome_usuario
-      FROM Inventario AS inv
-      JOIN Livros AS l ON inv.livro_id = l.id
-      JOIN Usuarios AS u ON inv.usuario_id = u.id
-      WHERE inv.usuario_id = ?
-      ORDER BY inv.data_adicao DESC;
-    `;
+        u.nome as nome_usuario,
+        u.id as usuario_id
+      FROM inventario AS inv
+      JOIN livros AS l ON inv.livro_id = l.id
+      JOIN usuarios AS u ON inv.usuario_id = u.id
+      WHERE inv.usuario_id = ?${onlyAvailable ? " AND inv.disponivel_para_troca = 1" : ""}
+      ORDER BY inv.data_adicao DESC, inv.id DESC;
+    `; // Nomes de tabelas em minúsculo e 'u.id as usuario_id' adicionado
+    // --- FIM DA CORREÇÃO ---
 
     const [rows] = await pool.execute(sql, [userId]);
     return rows;
   } catch (error) {
-    console.error("Erro ao buscar inventário do usuário:", error);
+    console.error("[InventoryService] Erro ao buscar livros do usuário:", error);
     throw new Error("Falha ao buscar livros deste usuário.");
   }
 };

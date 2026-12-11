@@ -1,77 +1,70 @@
-# Projeto API: Sistema de Troca de Livros (Back-End)
+# Book Exchange API · Back-end do SEBO Online
 
-API RESTful e servidor de Chat (WebSocket) para o projeto da disciplina de Web 2. Este servidor gerencia usuários, inventário de livros e o sistema de chat em tempo real.
+API REST e servidor de chat em tempo real do **SEBO Online**, plataforma de troca de livros feita na disciplina de Web 2. Gerencia contas, estantes, lista de desejos e as conversas entre os leitores.
 
-> **Versão completa:** este repositório é a primeira versão, separada. O projeto evoluiu para o [SEBO Online](https://github.com/ViniciusAdati/sebo-online-book-exchange), que junta front-end, back-end e MySQL num `docker-compose` e lê as credenciais de variáveis de ambiente.
+Este repositório é o back-end separado. A interface está em [book-exchange-frontend](https://github.com/ViniciusAdati/book-exchange-frontend), e o projeto completo, com front, API e MySQL num único `docker-compose`, está em [sebo-online-book-exchange](https://github.com/ViniciusAdati/sebo-online-book-exchange).
 
-Interface que consome esta API: [book-exchange-frontend](https://github.com/ViniciusAdati/book-exchange-frontend).
+| Página inicial | Chat da negociação |
+|:---:|:---:|
+| ![Página inicial](assets/02-inicio.png) | ![Chat](assets/08-chat.png) |
 
-## Tecnologias Utilizadas
+## O que a API faz
 
-* **Node.js**
-* **TypeScript**
-* **Express.js** (Para o roteamento da API REST)
-* **MySQL2** (Driver para conexão com o banco)
-* **Socket.io** (Para o servidor de chat em tempo real)
-* **JSON Web Token (JWT)** (Para autenticação de rotas)
-* **bcrypt.js** (Para hashing de senhas)
-* **ts-node** e **nodemon** (Para desenvolvimento)
-* **CORS**
+- Cadastro e login com JWT; senhas guardadas com bcrypt.
+- Estante de cada usuário: adicionar, listar e remover livros.
+- Lista de desejos com os livros de outras pessoas.
+- Perfil público e edição do próprio perfil (nome, cidade e estado).
+- Números da página inicial calculados no banco.
+- Chat em tempo real com Socket.io, histórico salvo no MySQL e notificação de mensagem nova.
 
----
+**Segurança:** o socket se autentica com o mesmo JWT da API (o remetente da mensagem vem do token), só participantes leem uma conversa e todas as credenciais vêm de variáveis de ambiente.
 
-## Inicialização e Configuração
+## Rotas
 
-### 1. Banco de Dados
+| Método | Rota | Login | O que faz |
+|---|---|:---:|---|
+| POST | `/api/auth/register` | | Cria conta |
+| POST | `/api/auth/login` | | Devolve o token JWT |
+| GET | `/api/inventory/recent` | | Livros adicionados recentemente |
+| GET | `/api/inventory/by-user/:id` | | Livros disponíveis de um usuário |
+| GET | `/api/inventory/my-books` | ✔ | Minha estante |
+| POST | `/api/inventory` | ✔ | Adiciona livro à estante |
+| DELETE | `/api/inventory/item/:id` | ✔ | Remove livro da estante |
+| GET | `/api/users/community` | | Membros e quantidade de livros |
+| GET | `/api/users/:id` | | Perfil público |
+| GET · PUT | `/api/users/me` | ✔ | Ler e editar o próprio perfil |
+| GET | `/api/users/me/stats` | ✔ | Números da página inicial |
+| GET | `/api/wishlist` · `/api/wishlist/items` | ✔ | IDs ou livros da lista de desejos |
+| POST | `/api/wishlist/toggle` | ✔ | Adiciona ou remove da lista |
+| GET | `/api/chat/conversations` | ✔ | Conversas com a última mensagem |
+| POST | `/api/chat/initiate` | ✔ | Abre (ou reaproveita) a conversa com alguém |
+| GET | `/api/chat/history/:id` | ✔ | Mensagens de uma conversa |
 
-Este projeto requer um servidor MySQL rodando.
+Eventos do Socket.io (caminho `/api/socket.io`, token em `auth.token`): `join_room`, `send_message`, `receive_message` e `new_message_notification`.
 
-1.  No seu cliente MySQL (Workbench, DBeaver, etc.), crie um novo banco de dados (schema):
-    ```sql
-    CREATE DATABASE db_troca_livros;
-    ```
-2.  Use esse banco (`USE db_troca_livros;`) e execute o script SQL que foi fornecido anteriormente para criar todas as tabelas necessárias (`Usuarios`, `Livros`, `Inventario`, `Negociacoes`, `Mensagens`, `Negociacao_Participantes`, etc.).
+## Tecnologias
 
-### 2. Configuração de Credenciais
+Node.js · TypeScript · Express 5 · Socket.io · MySQL2 · JWT · bcrypt · dotenv
 
-Este projeto está configurado para rodar com credenciais "hard-coded" (direto no código), pois o arquivo `.env` apresentou problemas de parsing no ambiente de desenvolvimento.
+## Como rodar
 
-Para o projeto funcionar, você deve garantir que suas credenciais locais batem com as que estão no código:
+Precisa de Node.js 20+ e de um MySQL 8.
 
-1.  **Banco de Dados (Arquivo: `src/config/database.ts`):**
-    * Verifique se o `pool` corresponde ao seu banco (hoje: `host: 'localhost'`, `user: 'root'`, `database: 'db_troca_livros'`; ajuste a senha para a do seu MySQL local).
+1. Crie o banco e as tabelas com o script do projeto:
+   ```bash
+   mysql -u root -p < init.sql
+   ```
+2. Copie `.env.example` para `.env` e ajuste a senha do MySQL e o `JWT_SECRET`.
+3. Instale e rode:
+   ```bash
+   npm install
+   npm run dev
+   ```
+   A API sobe em http://localhost:3000.
+4. (Opcional) Crie dados de demonstração: usuários, livros, desejos e uma conversa.
+   ```bash
+   npm run seed
+   ```
+   Contas: `ana@sebo.demo`, `bruno@sebo.demo` e `carla@sebo.demo`, todas com a senha `demo1234`.
 
-2.  **Chave JWT (Arquivo: `src/services/authService.ts`):**
-    * A chave secreta do JWT também está hard-coded neste arquivo.
-
-3.  **Porta do Servidor (Arquivo: `src/server.ts`):**
-    * O servidor está configurado para rodar (por padrão) na porta **3002** (para evitar conflitos com processos "fantasma" na porta 3001).
-
-### 3. Instalação e Execução
-
-1.  Clone o repositório (se aplicável) e entre na pasta do back-end.
-2.  Instale todas as dependências:
-    ```bash
-    npm install
-    ```
-3.  Execute o servidor de desenvolvimento:
-    ```bash
-    npm run dev
-    ```
-4.  O servidor (API REST e Socket.io) estará rodando em: `http://localhost:3002`.
-
----
-
-## Endpoints da API (Visão Geral)
-
-* `POST /api/auth/register` (Público)
-* `POST /api/auth/login` (Público)
-* `GET /api/inventory/recent` (Público - Para o carrossel da Home)
-* `GET /api/users/list` (Público - Para a grade "Comunidade")
-* `GET /api/users/:id` (Público - Para a Página de Perfil)
-* `GET /api/inventory/by-user/:id` (Público - Para a Página de Perfil)
-* `GET /api/inventory/my-books` (Protegido - Para "Minha Estante")
-* `POST /api/inventory` (Protegido - Para Adicionar Livro)
-* `DELETE /api/inventory/item/:id` (Protegido - Para Deletar Livro)
-* `POST /api/chat/initiate` (Protegido - Para criar/buscar sala de chat)
-* `GET /api/chat/history/:negociacaoId` (Protegido - Para carregar histórico do chat)
+Para produção: `npm run build` e `npm start`.
