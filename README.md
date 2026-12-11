@@ -2,9 +2,9 @@
 
 API RESTful e servidor de Chat (WebSocket) para o projeto da disciplina de Web 2. Este servidor gerencia usuários, inventário de livros e o sistema de chat em tempo real.
 
-> **Versão completa:** este repositório é a primeira versão, separada. O projeto evoluiu para o [SEBO Online](https://github.com/ViniciusAdati/Projeto-web2-SEBO-ONLINE), que junta front-end, back-end e MySQL num `docker-compose` e lê as credenciais de variáveis de ambiente.
+> **Versão completa:** este repositório é a primeira versão, separada. O projeto evoluiu para o [SEBO Online](https://github.com/ViniciusAdati/sebo-online-book-exchange), que junta front-end, back-end e MySQL num `docker-compose` e lê as credenciais de variáveis de ambiente.
 
-Interface que consome esta API: [Projeto-Livraria-frontend](https://github.com/ViniciusAdati/Projeto-Livraria-frontend).
+Interface que consome esta API: [book-exchange-frontend](https://github.com/ViniciusAdati/book-exchange-frontend).
 
 ## Tecnologias Utilizadas
 
